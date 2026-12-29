@@ -1,0 +1,26 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>From the computer</title>
+<style>{style}</style>
+<main>
+<h1>From the computer</h1>
+{items}
+<button id="done">Done</button>
+<p class="hint">Tap Done when you have everything. The page then stops working.</p>
+</main>
+<script>
+const $ = id => document.getElementById(id), base = location.pathname.replace(/\/$/, "");
+if ($("copy")) $("copy").onclick = () => {
+  // The modern clipboard needs HTTPS, which a local address cannot offer.
+  $("text").focus();
+  $("text").setSelectionRange(0, $("text").value.length);
+  $("copy").textContent = document.execCommand("copy") ? "Copied" : "Press and hold the text to copy it";
+};
+$("done").onclick = async () => {
+  await fetch(base + "/done", { method: "POST" }).catch(() => {});
+  document.querySelector("main").innerHTML = "<h1>Done</h1><p>You can close this page.</p>";
+};
+</script>
+</html>

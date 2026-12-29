@@ -1,0 +1,207 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Send to the computer</title>
+<style>{style}</style>
+<main>
+<h1>Send to the computer</h1>
+<section>
+<label class="button pick">Choose photos or files<input type="file" id="pick" multiple></label>
+<ul id="photos"></ul>
+<p class="hint" id="tip" hidden>Hold and drag a photo to change the order or remove it.</p>
+<ul id="files"></ul>
+</section>
+<section>
+<label for="text">Text or link</label>
+<textarea id="text" rows="4"></textarea>
+<button id="paste" class="quiet">Paste</button>
+<p class="hint" id="help" role="status" hidden>This browser only lets you paste by hand: hold the text box, then tap Paste.</p>
+</section>
+<button id="send" disabled>Send</button>
+<p id="note" role="status"></p>
+</main>
+<div id="bin" hidden>Drop here to remove</div>
+<script>
+const $ = id => document.getElementById(id), base = location.pathname.replace(/\/$/, "");
+// Photos are sent first, in the order shown, then the other files.
+let photos = [], files = [], textSent = false, busy = false, thumbnails = Promise.resolve();
+
+const refresh = () => {
+  $("send").disabled = busy || !(photos.length || files.length || $("text").value.trim());
+  $("paste").disabled = busy || textSent;
+  $("tip").hidden = !photos.length;
+  photos.forEach((item, i) => item.row.setAttribute("aria-label", `${item.file.name}, photo ${i + 1} of ${photos.length}`));
+};
+const size = n => n < 1e5 ? Math.ceil(n / 1e3) + " KB" : (n / 1e6).toFixed(1) + " MB";
+const make = (tag, className, text = "") => Object.assign(document.createElement(tag), { className, textContent: text });
+
+const remove = item => {
+  if (busy || item.sent) return;
+  photos = photos.filter(i => i !== item);
+  files = files.filter(i => i !== item);
+  item.row.remove();
+  refresh();
+};
+
+$("pick").onchange = () => {
+  for (const file of $("pick").files) {
+    const photo = file.type.startsWith("image/");
+    const item = { file, photo, row: make("li", ""), bar: make("progress", ""), sent: false };
+    const cross = make("button", "cross", "×");
+    cross.setAttribute("aria-label", "Remove " + file.name);
+    cross.onclick = () => remove(item);
+    item.bar.max = 1; item.bar.value = 0; item.bar.hidden = true;
+    if (photo) {
+      item.row.tabIndex = 0;
+      item.row.append(make("span", "kind", file.name.split(".").pop().slice(0, 5).toUpperCase()));
+      item.row.onpointerdown = e => press(e, item);
+      item.row.onkeydown = e => {
+        const step = { ArrowLeft: -1, ArrowRight: 1 }[e.key];
+        if (step && e.target === item.row) { e.preventDefault(); move(item, photos.indexOf(item) + step); item.row.focus(); }
+      };
+      // One at a time: a phone runs out of memory when it opens many large photos at once.
+      thumbnails = thumbnails.then(() => photos.includes(item) && thumbnail(item));
+    } else {
+      item.row.append(make("span", "name", file.name), make("small", "", size(file.size)));
+    }
+    item.row.append(cross, item.bar);
+    (photo ? photos : files).push(item);
+    $(photo ? "photos" : "files").append(item.row);
+  }
+  $("pick").value = "";
+  refresh();
+};
+
+// Whatever the phone can show gets a small picture. Otherwise the tile keeps the type of the file.
+const thumbnail = async item => {
+  const url = URL.createObjectURL(item.file), image = new Image();
+  try {
+    image.src = url;
+    await image.decode();
+    const side = Math.min(image.naturalWidth, image.naturalHeight), canvas = make("canvas", "");
+    canvas.width = canvas.height = 240;
+    canvas.getContext("2d").drawImage(image, (image.naturalWidth - side) / 2, (image.naturalHeight - side) / 2, side, side, 0, 0, 240, 240);
+    item.row.querySelector(".kind").replaceWith(canvas);
+  } catch {} finally { image.src = ""; URL.revokeObjectURL(url); }
+};
+
+// Photos that already arrived keep their place at the front.
+const place = to => Math.max(photos.filter(i => i.sent).length, Math.min(to, photos.length - 1));
+const move = (item, to) => {
+  if (busy || item.sent) return;
+  photos.splice(photos.indexOf(item), 1);
+  photos.splice(to = Math.max(photos.filter(i => i.sent).length, Math.min(to, photos.length)), 0, item);
+  $("photos").insertBefore(item.row, photos[to + 1]?.row ?? null);
+  refresh();
+};
+
+// Dragging: a finger has to rest first, so that the page can still be scrolled. A mouse starts at once.
+let drag = null;
+const press = (e, item) => {
+  if (drag || busy || item.sent || e.button || e.target.closest(".cross")) return;
+  drag = { item, id: e.pointerId, x: e.clientX, y: e.clientY, startX: e.clientX, startY: e.clientY, on: false, mouse: e.pointerType === "mouse" };
+  if (!drag.mouse) drag.timer = setTimeout(lift, 250);
+};
+const lift = () => {
+  drag.on = true;
+  drag.from = drag.to = photos.indexOf(drag.item);
+  drag.scroll = scrollY;
+  drag.slots = photos.map(({ row }) => { const r = row.getBoundingClientRect(); return { x: r.left, y: r.top + scrollY, w: r.width, h: r.height }; });
+  drag.item.row.classList.add("lifted");
+  $("photos").classList.add("moving");
+  $("bin").hidden = false;
+  navigator.vibrate?.(15);
+  frame();
+};
+const frame = () => {
+  if (!drag?.on) return;
+  const { item, slots, from, x, y } = drag, bin = $("bin").getBoundingClientRect();
+  drag.remove = y >= bin.top;
+  $("bin").classList.toggle("over", drag.remove);
+  // Near an edge, scroll to reach the photos beyond it.
+  if (y < 60) scrollBy(0, -8); else if (!drag.remove && y > bin.top - 50) scrollBy(0, 8);
+  const pageY = y + scrollY;
+  const hit = slots.findIndex(s => x >= s.x && x < s.x + s.w && pageY >= s.y && pageY < s.y + s.h);
+  if (hit >= 0) drag.to = place(hit);
+  photos.forEach((other, i) => {
+    if (other === item) return;
+    const shift = i > from && i <= drag.to ? -1 : i < from && i >= drag.to ? 1 : 0, s = slots[i + shift];
+    other.row.style.transform = shift ? `translate(${s.x - slots[i].x}px, ${s.y - slots[i].y}px)` : "";
+  });
+  item.row.style.transform = `translate(${x - drag.startX}px, ${y - drag.startY + scrollY - drag.scroll}px) scale(1.06)`;
+  requestAnimationFrame(frame);
+};
+const drop = keep => {
+  if (!drag) return;
+  clearTimeout(drag.timer);
+  const { item, on, to, remove: gone } = drag;
+  drag = null;
+  if (!on) return;
+  $("bin").hidden = true;
+  $("photos").classList.remove("moving");
+  item.row.classList.remove("lifted");
+  photos.forEach(i => i.row.style.transform = "");
+  if (keep) gone ? remove(item) : move(item, to);
+};
+addEventListener("pointermove", e => {
+  if (drag?.id !== e.pointerId) return;
+  drag.x = e.clientX; drag.y = e.clientY;
+  if (drag.on || Math.hypot(drag.x - drag.startX, drag.y - drag.startY) < 8) return;
+  if (drag.mouse) lift(); else drop(false);
+});
+addEventListener("pointerup", e => {
+  if (drag?.id !== e.pointerId) return;
+  // The last frame may be older than the last movement.
+  if (drag.on) { drag.x = e.clientX; drag.y = e.clientY; frame(); }
+  drop(true);
+});
+addEventListener("pointercancel", e => { if (drag?.id === e.pointerId) drop(false); });
+addEventListener("touchmove", e => { if (drag?.on) e.preventDefault(); }, { passive: false });
+$("photos").oncontextmenu = e => e.preventDefault();
+
+$("text").oninput = () => { $("help").hidden = true; refresh(); };
+$("paste").onclick = () => {
+  // The modern clipboard needs HTTPS, which a local address cannot offer. This older way asks the
+  // user in Safari. Where it is refused, the text box is at least ready for pasting by hand.
+  $("text").focus();
+  $("help").hidden = document.execCommand("paste");
+  refresh();
+};
+
+const post = (path, body, bar) => new Promise((ok, fail) => {
+  const request = new XMLHttpRequest();
+  request.open("POST", base + path);
+  if (bar) request.upload.onprogress = e => bar.value = e.loaded / (e.total || 1);
+  request.onload = () => request.status === 200 ? ok() : fail(new Error(request.responseText));
+  request.onerror = () => fail(new Error("The connection to the computer was lost."));
+  request.send(body);
+});
+
+$("send").onclick = async () => {
+  drop(false);
+  busy = true; refresh();
+  document.body.classList.add("busy");
+  $("text").readOnly = $("pick").disabled = true;
+  $("note").className = "";
+  $("note").textContent = "Sending. Keep this page open.";
+  try {
+    // After a failure, only what is still missing is sent again.
+    for (const item of [...photos, ...files].filter(i => !i.sent)) {
+      item.bar.hidden = false;
+      await post("/file?name=" + encodeURIComponent(item.file.name), item.file, item.bar);
+      item.bar.value = 1; item.sent = true; item.row.classList.add("sent");
+    }
+    if ($("text").value.trim() && !textSent) { await post("/text", $("text").value); textSent = true; }
+    await post("/done", "");
+    document.querySelector("main").innerHTML = "<h1>Sent</h1><p>You can close this page.</p>";
+  } catch (error) {
+    busy = false; refresh();
+    document.body.classList.remove("busy");
+    $("text").readOnly = textSent; $("pick").disabled = false;
+    $("note").className = "bad";
+    $("note").textContent = error.message + " Tap Send to try again.";
+  }
+};
+</script>
+</html>
