@@ -1,6 +1,6 @@
 [package]
 name = "phone-drop"
-version = "0.1.0"
+version = "0.1.1"
 edition = "2024"
 description = "Move files and text between a computer and a phone with a QR code. Made for AI agents."
 license = "MIT"

@@ -65,11 +65,11 @@ impl Page {
             }
             (Mode::Receive(dir), false, "/file") => {
                 let result = self.receive(dir, query, &mut request);
-                reply(request, result);
+                self.finish(request, result, query);
             }
             (Mode::Receive(_), false, "/text") => {
                 let result = self.text(&mut request);
-                reply(request, result);
+                self.finish(request, result, query);
             }
             (_, false, "/done") => {
                 reply(request, (200, "ok".into()));
@@ -86,8 +86,18 @@ impl Page {
         }
     }
 
+    /// The last upload carries `done`. A separate request could get lost after everything arrived.
+    fn finish(&self, request: Request, result: Reply, query: &str) {
+        let done = result.0 == 200 && query.split('&').any(|part| part == "done");
+        reply(request, result);
+        if done {
+            self.tell(Event::Done);
+        }
+    }
+
     fn receive(&self, dir: &Path, query: &str, request: &mut Request) -> Reply {
-        let name = decode(query.strip_prefix("name=").unwrap_or_default());
+        let name = query.split('&').find_map(|part| part.strip_prefix("name="));
+        let name = decode(name.unwrap_or_default());
         let Some(size) = request.body_length() else {
             return (411, "The size is missing".into());
         };

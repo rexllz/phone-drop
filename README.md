@@ -87,7 +87,6 @@ with people you do not trust. [SECURITY.md](SECURITY.md) explains what is protec
 | The page does not open | Turn off mobile data and any VPN on the phone, and check that both devices are on the same network. Then check the [firewall](#firewall) |
 | It still does not open | Guest, office and hotel networks often keep devices apart. Connect the computer to your phone's hotspot instead |
 | The camera does not read the code | Type the address below the code, or run `phone-drop` in a terminal of its own |
-| Paste shows a hint instead of pasting | Some browsers only allow it on encrypted pages. Hold the text box and tap Paste |
 | The agent does not know phone-drop | Run `phone-drop setup` and start a new session |
 | The agent's sandbox blocks it | Allow the agent to run `phone-drop` outside the sandbox: it has to accept connections |
 

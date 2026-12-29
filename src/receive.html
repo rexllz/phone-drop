@@ -14,9 +14,7 @@
 </section>
 <section>
 <label for="text">Text or link</label>
-<textarea id="text" rows="4"></textarea>
-<button id="paste" class="quiet">Paste</button>
-<p class="hint" id="help" role="status" hidden>This browser only lets you paste by hand: hold the text box, then tap Paste.</p>
+<textarea id="text" rows="4" placeholder="Type here, or tap and choose Paste"></textarea>
 </section>
 <button id="send" disabled>Send</button>
 <p id="note" role="status"></p>
@@ -29,7 +27,6 @@ let photos = [], files = [], textSent = false, busy = false, thumbnails = Promis
 
 const refresh = () => {
   $("send").disabled = busy || !(photos.length || files.length || $("text").value.trim());
-  $("paste").disabled = busy || textSent;
   $("tip").hidden = !photos.length;
   photos.forEach((item, i) => item.row.setAttribute("aria-label", `${item.file.name}, photo ${i + 1} of ${photos.length}`));
 };
@@ -160,14 +157,9 @@ addEventListener("pointercancel", e => { if (drag?.id === e.pointerId) drop(fals
 addEventListener("touchmove", e => { if (drag?.on) e.preventDefault(); }, { passive: false });
 $("photos").oncontextmenu = e => e.preventDefault();
 
-$("text").oninput = () => { $("help").hidden = true; refresh(); };
-$("paste").onclick = () => {
-  // The modern clipboard needs HTTPS, which a local address cannot offer. This older way asks the
-  // user in Safari. Where it is refused, the text box is at least ready for pasting by hand.
-  $("text").focus();
-  $("help").hidden = document.execCommand("paste");
-  refresh();
-};
+// There is no Paste button: a phone asks the user before a page may read the clipboard, so a button
+// of ours could only open the same system menu that a tap on the text box opens.
+$("text").oninput = refresh;
 
 const post = (path, body, bar) => new Promise((ok, fail) => {
   const request = new XMLHttpRequest();
@@ -187,13 +179,17 @@ $("send").onclick = async () => {
   $("note").textContent = "Sending. Keep this page open.";
   try {
     // After a failure, only what is still missing is sent again.
-    for (const item of [...photos, ...files].filter(i => !i.sent)) {
+    const left = [...photos, ...files].filter(i => !i.sent), text = $("text").value.trim() && !textSent;
+    // The last request also says that this was all. A separate one could get lost after everything
+    // arrived, and the computer would keep waiting.
+    for (const [i, item] of left.entries()) {
       item.bar.hidden = false;
-      await post("/file?name=" + encodeURIComponent(item.file.name), item.file, item.bar);
+      const last = !text && i === left.length - 1;
+      await post("/file?name=" + encodeURIComponent(item.file.name) + (last ? "&done" : ""), item.file, item.bar);
       item.bar.value = 1; item.sent = true; item.row.classList.add("sent");
     }
-    if ($("text").value.trim() && !textSent) { await post("/text", $("text").value); textSent = true; }
-    await post("/done", "");
+    if (text) { await post("/text?done", $("text").value); textSent = true; }
+    else if (!left.length) await post("/done", "");
     document.querySelector("main").innerHTML = "<h1>Sent</h1><p>You can close this page.</p>";
   } catch (error) {
     busy = false; refresh();
