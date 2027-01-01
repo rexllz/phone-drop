@@ -34,8 +34,9 @@ transfer from a terminal or an agent.
   open](#keep-one-page-open). What you send from the computer appears on the
   phone at once, without another code.
 - **Your agent can use it.** [Say "I want to upload a file"](#use-it-with-an-agent),
-  scan, and the agent continues with what arrives. Several agent sessions can
-  share one open page.
+  scan, and the agent continues with what arrives. It also gets what you send to
+  a [page that is already open](#keep-one-page-open), and several agent sessions
+  can share that page.
 - **One key away.** [A keyboard shortcut](#open-it-with-one-key) shows the code
   at once.
 - **Photos arrive in your order.** Drag the thumbnails before you send them.
@@ -110,6 +111,16 @@ open, the newest page gets them. Leave offered files in place until the phone
 has downloaded them. The page ends with **Ctrl+C**, or after 10 minutes without
 activity.
 
+What you send from the phone also reaches an agent that waits with
+`phone-drop receive`, or that starts it within two minutes. To see it again
+later, even after you closed the page:
+
+```sh
+phone-drop last
+```
+
+It prints how long ago that was, and the file paths or the text.
+
 ### Open it with one key
 
 Starting the command yourself shows the code at once, while an agent needs
@@ -148,7 +159,8 @@ finishes. **Your provider may receive the text or files you share with the agent
 
 | Say something like | What happens |
 | --- | --- |
-| "I want to upload a file" | You scan, choose files or type text, and the agent continues with them |
+| "I want to upload a file" | You scan, choose files or type text, and the agent continues with them. With a page already open, send them there instead |
+| "Look at what I just sent from my phone" | The agent finds the last transfer without a new code |
 | "Send this report to my phone" | You scan, then download the file. With a [page already open](#keep-one-page-open), it appears there |
 
 On first use, choose where received files go. This setting applies across
@@ -199,6 +211,7 @@ cargo fmt --check
 | `src/net.rs`, `src/cards.rs` | The address the phone can reach, for each system, and the QR code |
 | `src/web.rs`, `src/*.html`, `src/page.css` | The page and its requests. Plain JavaScript, no libraries |
 | `src/open.rs` | The page that stays open, and how `send` reaches it |
+| `src/last.rs` | What arrived last, for agents that did not receive it themselves |
 | `src/files.rs` | Safe names, storage, temporary folders |
 | `src/setup.rs` | Adds the skill for agents |
 | `skills/phone-drop/SKILL.md` | What agents read |

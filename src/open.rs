@@ -132,7 +132,7 @@ pub fn hand_over(socket: &Path, items: &[Item]) -> Res<Option<bool>> {
 }
 
 /// A letter for the kind, the content and a zero byte, which neither a path nor an argument can contain.
-fn pack(items: &[Item]) -> Vec<u8> {
+pub fn pack(items: &[Item]) -> Vec<u8> {
     let mut bytes = Vec::new();
     for item in items {
         let (kind, content) = match item {
@@ -146,7 +146,7 @@ fn pack(items: &[Item]) -> Vec<u8> {
     bytes
 }
 
-fn unpack(bytes: &[u8]) -> Vec<Item> {
+pub fn unpack(bytes: &[u8]) -> Vec<Item> {
     bytes
         .split(|b| *b == 0)
         .filter_map(|part| match part.split_first()? {

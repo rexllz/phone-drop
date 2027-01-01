@@ -101,10 +101,8 @@ impl Page {
     }
 
     /// The last upload carries `done`. A separate request could get lost after everything arrived.
-    /// An open page stays.
     fn finish(&self, request: Request, result: Reply, query: &str) {
-        let once = !matches!(self.mode, Mode::Open(..));
-        let done = once && result.0 == 200 && query.split('&').any(|part| part == "done");
+        let done = result.0 == 200 && query.split('&').any(|part| part == "done");
         reply(request, result);
         if done {
             self.tell(Event::Done);

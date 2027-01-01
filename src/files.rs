@@ -5,6 +5,7 @@ use std::{
     io::{self, Read, Write},
     os::unix::fs::DirBuilderExt,
     path::{Path, PathBuf},
+    sync::atomic::{AtomicU32, Ordering},
 };
 
 /// How `discard` recognizes the folders made by `temporary`.
@@ -54,6 +55,12 @@ pub fn temporary() -> Res<PathBuf> {
     let path = env::temp_dir().canonicalize()?.join(format!("{TEMPORARY}{}", token()?));
     fs::DirBuilder::new().mode(0o700).create(&path)?;
     Ok(path)
+}
+
+/// A different text for every call on this computer.
+pub fn unique() -> String {
+    static COUNT: AtomicU32 = AtomicU32::new(0);
+    format!("{}-{}", std::process::id(), COUNT.fetch_add(1, Ordering::Relaxed))
 }
 
 /// Delete the files of one temporary transfer. Refuses other folders, and never goes into subfolders,

@@ -19,6 +19,11 @@ steps using a dummy file. Omit real QR codes, transfer addresses, local paths, f
   the page stays available until then. Other programs of your account can add to
   it through a local socket that no other user can open. It is not reachable
   from the network.
+- **The last transfer is remembered.** The paths and the text of the newest one are
+  kept in a file that only your account can read, so that `phone-drop last` and
+  waiting agents find them. It lies in `$XDG_RUNTIME_DIR`, which the system clears
+  when you log out. Without that folder, as on macOS, it lies in
+  `~/.config/phone-drop/open.last` until the next transfer replaces it.
 - **You choose where uploads go.** The receiver strips directory components and
   control characters from filenames and chooses a new name on collisions.
   Use a directory you control. An abrupt shutdown can leave partial files.

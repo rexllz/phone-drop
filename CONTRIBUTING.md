@@ -21,7 +21,9 @@ For page or transfer changes, use a trusted network and a fresh test
 directory outside the checkout. Try sending text, reordering multiple
 photos and receiving two files with the same name. Confirm the command
 exits after the final upload. With `phone-drop open`, send from both sides,
-lock the phone in between, and confirm that the page catches up. Mention
+lock the phone in between, and confirm that the page catches up. Start
+`phone-drop receive` before and after sending to that page, and confirm that
+it ends with the files. Mention
 which browser you tried.
 
 Keep the README, [security policy](SECURITY.md) and

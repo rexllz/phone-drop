@@ -4,6 +4,7 @@
 //! The phone needs no app.
 mod cards;
 mod files;
+mod last;
 mod net;
 mod open;
 mod setup;
@@ -29,6 +30,7 @@ Move files and text between this computer and a phone on the same network.
   phone-drop [receive] [--dir DIR | --temp | --keep] [--minutes N]    get files and text from the phone
   phone-drop send [--text TEXT] [--minutes N] [FILE...]    give them to the phone
   phone-drop open [--dir DIR | --temp | --keep] [--minutes N]    keep one page open for both directions
+  phone-drop last    show what the phone sent last, also to a page that is closed by now
   phone-drop mode [temporary | keep]    show or choose where received files go
   phone-drop discard FOLDER    delete the files of one temporary transfer
   phone-drop setup    add the skill for the AI agents on this computer
@@ -36,9 +38,12 @@ Move files and text between this computer and a phone on the same network.
 Mode keep saves received files in Downloads. Mode temporary puts them in a private folder that
 the system also clears by itself later. --keep, --temp and --dir choose for one transfer. The command
 ends when the transfer is finished, or after 10 minutes without activity. An open page stays until
-then or until you stop it, and send uses it instead of showing a new code.
+then or until you stop it, and send uses it instead of showing a new code. What the phone sends there
+also ends a receive that waits, or that starts within 2 minutes, unless --keep, --temp or --dir is given.
 Exit code: 0 finished, 1 error, 2 nothing was transferred in time.";
 
+/// How often a waiting `receive` looks whether something arrived on an open page.
+const LOOK: Duration = Duration::from_secs(1);
 /// After the last download, how long the phone can still ask for a file again.
 const AFTER_DOWNLOAD: Duration = Duration::from_secs(30);
 
@@ -63,12 +68,15 @@ pub enum Event {
     /// On an open page: `send` handed this over, and the phone downloaded that file.
     Offered(Item),
     Fetched(String),
+    /// The phone sent everything. An open page stays.
     Done,
 }
 
 struct Args {
     mode: Mode,
     temporary: bool,
+    /// `receive` without a place of its own also takes what arrives on an open page.
+    anywhere: bool,
     idle: Duration,
 }
 
@@ -87,6 +95,7 @@ fn run() -> Res<bool> {
     let words: Vec<String> = env::args().skip(1).collect();
     match words.iter().map(String::as_str).collect::<Vec<_>>()[..] {
         ["--version"] => println!("phone-drop {}", env!("CARGO_PKG_VERSION")),
+        ["last"] => return look(),
         ["setup"] => setup::setup()?,
         ["mode"] => println!("{}", files::mode().map_or("not chosen", Place::name)),
         ["mode", name] => {
@@ -140,7 +149,38 @@ fn hand_over(files: &[PathBuf], text: Option<&str>) -> Res<Option<bool>> {
     open::hand_over(&open::socket()?, &items)
 }
 
+/// What the phone sent last, for an agent that was not waiting for it.
+fn look() -> Res<bool> {
+    let Some((age, items)) = last::look(&open::socket()?)? else {
+        println!("The phone has not sent anything yet.");
+        return Ok(false);
+    };
+    println!("Sent from the phone {}:", last::ago(age));
+    items.iter().for_each(arrived);
+    Ok(true)
+}
+
+fn arrived(item: &Item) {
+    match item {
+        Item::File(path) => match path.metadata() {
+            Ok(m) => println!("Received file: {} ({})", path.display(), files::human(m.len())),
+            Err(_) => println!("No longer there: {}", path.display()),
+        },
+        Item::Text(text) => println!("Received text:\n{}\n(end of text)", files::printable(text)),
+    }
+}
+
 fn serve(args: Args) -> Res<bool> {
+    let waiting = args
+        .anywhere
+        .then(|| last::Waiting::start(open::socket()?))
+        .transpose()?;
+    if let Some((age, items)) = waiting.as_ref().and_then(last::Waiting::take) {
+        println!("Already here, from the open page, {}:", last::ago(age));
+        items.iter().for_each(arrived);
+        println!("Finished. For something else, run this again.");
+        return Ok(true);
+    }
     let (server, address) = net::listen()?;
     let token = net::token()?;
     let sending = matches!(args.mode, Mode::Send { .. });
@@ -157,6 +197,10 @@ fn serve(args: Args) -> Res<bool> {
     }
     // Capital letters use the compact QR alphabet, which keeps the code small enough for a chat.
     show(&format!("HTTP://{address}/{token}"), args.idle, offers.is_some())?;
+    if waiting.is_some() {
+        println!("{ANYWHERE}");
+        std::io::stdout().flush()?;
+    }
 
     let page = Arc::new(web::Page::new(args.mode, token, events));
     std::thread::spawn(move || {
@@ -166,11 +210,24 @@ fn serve(args: Args) -> Res<bool> {
         }
     });
 
-    let (mut opened, mut moved) = (false, false);
+    let (mut opened, mut moved, mut batch) = (false, false, Vec::new());
     let mut deadline = Instant::now() + args.idle;
     loop {
         let left = deadline.saturating_duration_since(Instant::now());
-        let Ok(event) = inbox.recv_timeout(left) else { break };
+        let pause = if waiting.is_some() { left.min(LOOK) } else { left };
+        let Ok(event) = inbox.recv_timeout(pause) else {
+            if left.is_zero() || waiting.is_none() {
+                break;
+            }
+            // Whoever opened this code is going to use it.
+            if let Some((_, items)) = waiting.as_ref().filter(|_| !opened).and_then(last::Waiting::take) {
+                println!("Sent to the page that is open:");
+                items.iter().for_each(arrived);
+                println!("Finished.");
+                return Ok(true);
+            }
+            continue;
+        };
         deadline = Instant::now() + args.idle;
         match event {
             Event::Opened => opened = true,
@@ -178,10 +235,13 @@ fn serve(args: Args) -> Res<bool> {
             Event::File(path, size) => {
                 moved = true;
                 println!("Received file: {} ({})", path.display(), files::human(size));
+                batch.push(Item::File(path));
             }
             Event::Text(text) => {
                 moved = true;
-                println!("Received text:\n{}\n(end of text)", files::printable(&text));
+                let text = files::printable(&text);
+                println!("Received text:\n{text}\n(end of text)");
+                batch.push(Item::Text(text));
             }
             Event::Offered(Item::File(path)) => {
                 println!("For the phone: {}", files::printable(&path.to_string_lossy()))
@@ -195,6 +255,7 @@ fn serve(args: Args) -> Res<bool> {
                 moved = true;
                 deadline = Instant::now() + args.idle.min(AFTER_DOWNLOAD);
             }
+            Event::Done if offers.is_some() => note(&mut batch, true),
             Event::Done => {
                 moved |= sending;
                 break;
@@ -202,6 +263,7 @@ fn serve(args: Args) -> Res<bool> {
         }
         std::io::stdout().flush()?;
     }
+    note(&mut batch, offers.is_some());
     println!(
         "{}",
         match (moved, opened, sending) {
@@ -214,6 +276,18 @@ fn serve(args: Args) -> Res<bool> {
     Ok(moved)
 }
 
+/// The transfer itself worked, so a note that cannot be written only gets a warning.
+fn note(batch: &mut Vec<Item>, waited_for: bool) {
+    let items = std::mem::take(batch);
+    if items.is_empty() {
+        return;
+    }
+    if let Err(e) = open::socket().and_then(|socket| last::note(&socket, &items, waited_for)) {
+        eprintln!("phone-drop: agents cannot look this up later: {e}");
+    }
+}
+
+const ANYWHERE: &str = "What the phone sends to a page of phone-drop open arrives here too.\n";
 const SHOWN: &str = "The phone shows it now, on the page that was already open.";
 const WAITING: &str = "Handed to the page that is already open. The phone shows it as soon as that page is in front. If the \
 phone has not opened it yet, scan the code in its window.";
@@ -246,6 +320,7 @@ fn parse(args: impl Iterator<Item = String>) -> Res<Option<Args>> {
     if dir.is_some() && place.is_some() {
         return Err("--dir cannot be combined with --temp or --keep".into());
     }
+    let anywhere = !sending && !open && dir.is_none() && place.is_none();
     let temporary = !sending && dir.is_none() && place.or_else(files::mode) == Some(Place::Temporary);
     let mode = if sending {
         if paths.is_empty() && text.is_none() {
@@ -278,6 +353,7 @@ fn parse(args: impl Iterator<Item = String>) -> Res<Option<Args>> {
     Ok(Some(Args {
         mode,
         temporary,
+        anywhere,
         idle: Duration::from_secs(minutes * 60),
     }))
 }
@@ -321,7 +397,9 @@ mod tests {
         let dir = env::temp_dir();
         let dir = dir.to_str().unwrap();
         for list in [&["--dir", dir][..], &["receive", "--dir", dir]] {
-            assert!(matches!(args(list).unwrap().unwrap().mode, Mode::Receive(_)));
+            let parsed = args(list).unwrap().unwrap();
+            // The files have to go to that folder, so an open page cannot help.
+            assert!(matches!(parsed.mode, Mode::Receive(_)) && !parsed.anywhere);
         }
     }
 
