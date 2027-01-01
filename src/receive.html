@@ -5,6 +5,8 @@
 <title>Send to the computer</title>
 <style>{style}</style>
 <main>
+<p class="hint" id="link" role="status" hidden></p>
+<div id="news" hidden><h1>From the computer</h1><div id="items"></div></div>
 <h1>Send to the computer</h1>
 <section>
 <label class="button pick">Choose photos or files<input type="file" id="pick" multiple></label>
@@ -22,10 +24,13 @@
 <div id="bin" hidden>Drop here to remove</div>
 <script>
 const $ = id => document.getElementById(id), base = location.pathname.replace(/\/$/, "");
+// An open page stays after sending, and shows what the computer offers.
+const open = {open};
 // Photos are sent first, in the order shown, then the other files.
 let photos = [], files = [], textSent = false, busy = false, thumbnails = Promise.resolve();
 
 const refresh = () => {
+  if (!busy) $("note").textContent = "";
   $("send").disabled = busy || !(photos.length || files.length || $("text").value.trim());
   $("tip").hidden = !photos.length;
   photos.forEach((item, i) => item.row.setAttribute("aria-label", `${item.file.name}, photo ${i + 1} of ${photos.length}`));
@@ -170,6 +175,11 @@ const post = (path, body, bar) => new Promise((ok, fail) => {
   request.send(body);
 });
 
+const again = () => {
+  busy = false; refresh();
+  document.body.classList.remove("busy");
+  $("text").readOnly = textSent; $("pick").disabled = false;
+};
 $("send").onclick = async () => {
   drop(false);
   busy = true; refresh();
@@ -189,15 +199,76 @@ $("send").onclick = async () => {
       item.bar.value = 1; item.sent = true; item.row.classList.add("sent");
     }
     if (text) { await post("/text?done", $("text").value); textSent = true; }
-    else if (!left.length) await post("/done", "");
-    document.querySelector("main").innerHTML = "<h1>Sent</h1><p>You can close this page.</p>";
+    else if (!left.length && !open) await post("/done", "");
+    if (!open) { document.querySelector("main").innerHTML = "<h1>Sent</h1><p>You can close this page.</p>"; return; }
+    for (const item of [...photos, ...files]) item.row.remove();
+    photos = []; files = []; textSent = false;
+    $("text").value = "";
+    again();
+    $("note").textContent = "Sent. You can send more.";
   } catch (error) {
-    busy = false; refresh();
-    document.body.classList.remove("busy");
-    $("text").readOnly = textSent; $("pick").disabled = false;
+    again();
     $("note").className = "bad";
     $("note").textContent = error.message + " Tap Send to try again.";
   }
 };
+
+const show = item => {
+  const card = make("section", "");
+  if (item.text !== undefined) {
+    const text = make("textarea", ""), copy = make("button", "", "Copy text");
+    text.readOnly = true; text.value = item.text;
+    text.rows = Math.min(8, Math.max(2, item.text.split("\n").length));
+    text.setAttribute("aria-label", "Text from the computer");
+    copy.onclick = () => {
+      // The modern clipboard needs HTTPS, which a local address cannot offer.
+      text.focus();
+      text.setSelectionRange(0, text.value.length);
+      copy.textContent = document.execCommand("copy") ? "Copied" : "Press and hold the text to copy it";
+    };
+    card.append(text, copy);
+  } else {
+    const url = `${base}/${item.number}`, link = make("a", "button", "Download ");
+    if (item.image) {
+      card.append(Object.assign(make("img", ""), { src: url + "?view", alt: "" }),
+        make("p", "hint", "To save it to your photos, press and hold the image."));
+    }
+    link.href = url; link.download = "";
+    link.append(make("b", "", item.name), " ", make("small", "", item.size));
+    card.append(link);
+  }
+  $("items").prepend(card);
+  $("news").hidden = false;
+};
+
+// The computer answers as soon as it has something. Each question also says what arrived before.
+const follow = async () => {
+  const wait = ms => new Promise(ok => setTimeout(ok, ms));
+  for (let count = 0, failed = 0, up = false; ;) {
+    try {
+      const reply = await fetch(`${base}/items?after=${count}${up ? "&wait" : ""}`, { cache: "no-store" });
+      // Another transfer took over the address.
+      if (reply.status === 404) failed = Infinity;
+      if (!reply.ok) throw 0;
+      const items = await reply.json();
+      // Cards that appear in the middle of a drag would move the photos away from the finger.
+      while (drag?.on) await wait(100);
+      items.forEach(show);
+      count += items.length; failed = 0; up = true;
+      $("link").className = "hint";
+      $("link").textContent = "Connected. Keep this page open: what the computer sends appears here.";
+    } catch {
+      up = false;
+      // The first failure is normal after the phone was locked.
+      if (++failed > 1) {
+        $("link").className = "bad";
+        $("link").textContent = "The computer does not answer. If you closed its window, scan a new code.";
+      }
+      if (failed === Infinity) return;
+      await wait(failed > 1 ? 3000 : 200);
+    }
+  }
+};
+if (open) { document.title = "Phone and computer"; $("link").hidden = false; follow(); }
 </script>
 </html>

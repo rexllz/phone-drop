@@ -14,6 +14,11 @@ steps using a dummy file. Omit real QR codes, transfer addresses, local paths, f
   stops after 10 minutes of inactivity. Activity can extend this time.
 - **You choose what to offer.** Send mode serves the files and text you provide.
   Use paths you control and keep the files in place until the transfer finishes.
+- **An open page lasts longer.** With `phone-drop open`, the link works until you
+  stop the program or nothing happens for 10 minutes, and everything offered on
+  the page stays available until then. Other programs of your account can add to
+  it through a local socket that no other user can open. It is not reachable
+  from the network.
 - **You choose where uploads go.** The receiver strips directory components and
   control characters from filenames and chooses a new name on collisions.
   Use a directory you control. An abrupt shutdown can leave partial files.

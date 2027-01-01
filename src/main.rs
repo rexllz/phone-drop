@@ -1,13 +1,16 @@
 //! Move files and text between this computer and a phone on the same network. Prints a QR code,
 //! serves one web page behind it, and exits when the transfer is finished, so an AI agent can run it
-//! in the background and continue when it ends. The phone needs no app.
+//! in the background and continue when it ends. `open` keeps the page for both directions instead.
+//! The phone needs no app.
 mod cards;
 mod files;
 mod net;
+mod open;
 mod setup;
 mod web;
 
 use files::Place;
+use open::{Item, Offers};
 use std::{
     env,
     error::Error,
@@ -25,13 +28,15 @@ Move files and text between this computer and a phone on the same network.
 
   phone-drop [receive] [--dir DIR | --temp | --keep] [--minutes N]    get files and text from the phone
   phone-drop send [--text TEXT] [--minutes N] [FILE...]    give them to the phone
+  phone-drop open [--dir DIR | --temp | --keep] [--minutes N]    keep one page open for both directions
   phone-drop mode [temporary | keep]    show or choose where received files go
   phone-drop discard FOLDER    delete the files of one temporary transfer
   phone-drop setup    add the skill for the AI agents on this computer
 
 Mode keep saves received files in Downloads. Mode temporary puts them in a private folder that
 the system also clears by itself later. --keep, --temp and --dir choose for one transfer. The command
-ends when the transfer is finished, or after 10 minutes without activity.
+ends when the transfer is finished, or after 10 minutes without activity. An open page stays until
+then or until you stop it, and send uses it instead of showing a new code.
 Exit code: 0 finished, 1 error, 2 nothing was transferred in time.";
 
 /// After the last download, how long the phone can still ask for a file again.
@@ -39,7 +44,12 @@ const AFTER_DOWNLOAD: Duration = Duration::from_secs(30);
 
 pub enum Mode {
     Receive(PathBuf),
-    Send { files: Vec<PathBuf>, text: Option<String> },
+    Send {
+        files: Vec<PathBuf>,
+        text: Option<String>,
+    },
+    /// Receives into the folder, and offers what `send` hands over.
+    Open(PathBuf, Arc<Offers>),
 }
 
 /// What the web page reports to the main thread.
@@ -50,6 +60,9 @@ pub enum Event {
     Text(String),
     /// Every offered file was downloaded once.
     AllSent,
+    /// On an open page: `send` handed this over, and the phone downloaded that file.
+    Offered(Item),
+    Fetched(String),
     Done,
 }
 
@@ -96,8 +109,14 @@ fn run() -> Res<bool> {
 }
 
 fn transfer(args: Args) -> Res<bool> {
+    if let Mode::Send { files, text } = &args.mode
+        && let Some(shown) = hand_over(files, text.as_deref())?
+    {
+        println!("{}", if shown { SHOWN } else { WAITING });
+        return Ok(true);
+    }
     let place = match &args.mode {
-        Mode::Receive(dir) if args.temporary => Some(dir.clone()),
+        Mode::Receive(dir) | Mode::Open(dir, _) if args.temporary => Some(dir.clone()),
         _ => None,
     };
     let result = serve(args);
@@ -111,14 +130,34 @@ fn transfer(args: Args) -> Res<bool> {
     result
 }
 
+/// Give everything to a page that is already open. The page shows the newest item first.
+fn hand_over(files: &[PathBuf], text: Option<&str>) -> Res<Option<bool>> {
+    let mut items = Vec::new();
+    for path in files.iter().rev() {
+        items.push(Item::File(std::path::absolute(path)?));
+    }
+    items.extend(text.map(|t| Item::Text(t.to_owned())));
+    open::hand_over(&open::socket()?, &items)
+}
+
 fn serve(args: Args) -> Res<bool> {
     let (server, address) = net::listen()?;
     let token = net::token()?;
     let sending = matches!(args.mode, Mode::Send { .. });
-    // Capital letters use the compact QR alphabet, which keeps the code small enough for a chat.
-    show(&format!("HTTP://{address}/{token}"), args.idle)?;
-
     let (events, inbox) = mpsc::channel();
+    let offers = match &args.mode {
+        Mode::Open(_, offers) => Some(offers.clone()),
+        _ => None,
+    };
+    if let Some(offers) = &offers {
+        let events = events.clone();
+        open::listen(&open::socket()?, offers.clone(), move |event| {
+            let _ = events.send(event);
+        })?;
+    }
+    // Capital letters use the compact QR alphabet, which keeps the code small enough for a chat.
+    show(&format!("HTTP://{address}/{token}"), args.idle, offers.is_some())?;
+
     let page = Arc::new(web::Page::new(args.mode, token, events));
     std::thread::spawn(move || {
         for request in server.incoming_requests() {
@@ -144,6 +183,14 @@ fn serve(args: Args) -> Res<bool> {
                 moved = true;
                 println!("Received text:\n{}\n(end of text)", files::printable(&text));
             }
+            Event::Offered(Item::File(path)) => {
+                println!("For the phone: {}", files::printable(&path.to_string_lossy()))
+            }
+            Event::Offered(Item::Text(text)) => println!("For the phone:\n{}\n(end of text)", files::printable(&text)),
+            Event::Fetched(name) => {
+                moved = true;
+                println!("Downloaded on the phone: {}", files::printable(&name));
+            }
             Event::AllSent => {
                 moved = true;
                 deadline = Instant::now() + args.idle.min(AFTER_DOWNLOAD);
@@ -167,13 +214,14 @@ fn serve(args: Args) -> Res<bool> {
     Ok(moved)
 }
 
+const SHOWN: &str = "The phone shows it now, on the page that was already open.";
+const WAITING: &str = "Handed to the page that is already open. The phone shows it as soon as that page is in front. If the \
+phone has not opened it yet, scan the code in its window.";
+
 fn parse(args: impl Iterator<Item = String>) -> Res<Option<Args>> {
     let mut args = args.peekable();
-    let sending = match args.peek().map(String::as_str) {
-        Some("send") => args.next().is_some(),
-        Some("receive") => args.next().is_none(),
-        _ => false,
-    };
+    let command = args.next_if(|a| ["send", "receive", "open"].contains(&a.as_str()));
+    let (sending, open) = (command.as_deref() == Some("send"), command.as_deref() == Some("open"));
     let (mut dir, mut place, mut text, mut paths, mut minutes) = (None, None, None, Vec::new(), 10u64);
     while let Some(arg) = args.next() {
         let mut value = || args.next().ok_or(format!("{arg} needs a value"));
@@ -213,12 +261,19 @@ fn parse(args: impl Iterator<Item = String>) -> Res<Option<Args>> {
             std::fs::File::open(path).map_err(|e| format!("{}: {e}", path.display()))?;
         }
         Mode::Send { files: paths, text }
-    } else if temporary {
-        Mode::Receive(files::temporary()?)
     } else {
-        let dir = dir.map_or_else(files::downloads, Ok)?;
-        std::fs::create_dir_all(&dir)?;
-        Mode::Receive(dir.canonicalize()?)
+        let dir = if temporary {
+            files::temporary()?
+        } else {
+            let dir = dir.map_or_else(files::downloads, Ok)?;
+            std::fs::create_dir_all(&dir)?;
+            dir.canonicalize()?
+        };
+        if open {
+            Mode::Open(dir, Arc::default())
+        } else {
+            Mode::Receive(dir)
+        }
     };
     Ok(Some(Args {
         mode,
@@ -227,7 +282,7 @@ fn parse(args: impl Iterator<Item = String>) -> Res<Option<Args>> {
     }))
 }
 
-fn show(url: &str, idle: Duration) -> Res<()> {
+fn show(url: &str, idle: Duration, open: bool) -> Res<()> {
     let mut out = std::io::stdout().lock();
     // A terminal gets black and white from the 256-color table, because themes change the 16 basic colors.
     // Elsewhere the blocks are the light parts, for dark themes.
@@ -242,7 +297,12 @@ fn show(url: &str, idle: Duration) -> Res<()> {
     writeln!(out, "{url}")?;
     writeln!(
         out,
-        "Scan with a phone on the same network. Waiting up to {} minutes.\n",
+        "Scan with a phone on the same network. {} {} minutes.\n",
+        if open {
+            "The page works in both directions\nuntil you close this, or until nothing happens for"
+        } else {
+            "Waiting up to"
+        },
         idle.as_secs() / 60
     )?;
     Ok(out.flush()?)
@@ -263,6 +323,13 @@ mod tests {
         for list in [&["--dir", dir][..], &["receive", "--dir", dir]] {
             assert!(matches!(args(list).unwrap().unwrap().mode, Mode::Receive(_)));
         }
+    }
+
+    #[test]
+    fn opens_a_page_for_both_directions() {
+        let dir = env::temp_dir();
+        let parsed = args(&["open", "--dir", dir.to_str().unwrap()]).unwrap().unwrap();
+        assert!(matches!(parsed.mode, Mode::Open(..)) && !parsed.temporary);
     }
 
     #[test]
@@ -287,6 +354,8 @@ mod tests {
             &["--dir"],
             &["--dir", "x", "--temp"],
             &["--text", "x"],
+            &["open", "--text", "x"],
+            &["open", "Cargo.toml"],
         ] {
             assert!(args(list).is_err(), "{list:?}");
         }

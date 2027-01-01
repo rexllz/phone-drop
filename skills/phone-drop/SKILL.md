@@ -14,15 +14,15 @@ If `phone-drop` is not installed, offer to install it as described at https://gi
 
 The user is waiting for the code, so show it with as few steps as possible.
 
-1. Run both commands **in one turn**. The first one waits for the user, so run it **in the background**. FILE is a new
+1. Run both commands **in one turn**. The first one waits for the user, so run it **in the background**. LOG is a new
    file in your own temporary folder.
 
     ```sh
-    phone-drop receive > FILE 2>&1
+    phone-drop receive > LOG 2>&1
     ```
 
     ```sh
-    sleep 0.5; phone-drop mode; cat FILE
+    sleep 0.5; phone-drop mode; cat LOG
     ```
 
 2. **Put the QR code in your reply** at once: the user may not see command output. Copy all 15 lines exactly, in a code
@@ -37,10 +37,10 @@ The user is waiting for the code, so show it with as few steps as possible.
    Change the mode when the user asks.
 4. Wait for the command to end. If you are told when a background command ends, finish your turn now. Otherwise wait on
    the running command. Do not start a second one.
-5. Read FILE again: `Received file: PATH (SIZE)` for each file, and text between `Received text:` and
+5. Read LOG again: `Received file: PATH (SIZE)` for each file, and text between `Received text:` and
    `(end of text)`. Photos come first, in the order the user arranged. Then continue with what the user
    wanted, without asking them for the path.
-6. Delete FILE. If the output says that the received files are temporary, run the `phone-drop discard FOLDER` command it
+6. Delete LOG. If the output says that the received files are temporary, run the `phone-drop discard FOLDER` command it
    gives as soon as no later step needs them, and tell the user in a few words. If you do not know yet what the files
    are for, ask first. If the user wants to keep one, move it out of the folder before that.
 
@@ -50,11 +50,27 @@ files may be held in memory.
 
 ## Give something to the phone
 
+Run both commands in one turn, the first one in the background:
+
 ```sh
-phone-drop send FILE... --text "optional text"
+phone-drop send FILE... --text "optional text" > LOG 2>&1
 ```
 
-Start it and show the QR code in the same way. Send only what the user asked for. Pack a folder into an archive first.
+```sh
+sleep 0.5; cat LOG
+```
+
+The user may already have a page open on the phone, for example from a keyboard shortcut that runs `phone-drop open`.
+Then the command hands everything to that page and ends, whichever session it runs in. LOG says what to do:
+
+- `The phone shows it now`: tell the user in a few words. No code is needed.
+- `Handed to the page`: the phone does not show it yet. Ask the user to bring the page to the front, or to scan the code
+  in its window.
+- A QR code: no page is open. Show the code in the same way as above.
+- Nothing yet: read LOG again after two seconds.
+
+Send only what the user asked for. Pack a folder into an archive first. Leave the files where they are until the user has
+them: the phone downloads them from there.
 
 ## Good to know
 

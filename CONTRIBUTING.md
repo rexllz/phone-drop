@@ -20,7 +20,9 @@ sh -n install.sh
 For page or transfer changes, use a trusted network and a fresh test
 directory outside the checkout. Try sending text, reordering multiple
 photos and receiving two files with the same name. Confirm the command
-exits after the final upload. Mention which browser you tried.
+exits after the final upload. With `phone-drop open`, send from both sides,
+lock the phone in between, and confirm that the page catches up. Mention
+which browser you tried.
 
 Keep the README, [security policy](SECURITY.md) and
 [agent skill](skills/phone-drop/SKILL.md) consistent with behavior changes.

@@ -2,18 +2,23 @@
 use crate::{
     Event, Mode,
     files::{human, save},
+    open::{Item, Offers},
 };
 use std::{
     collections::HashSet,
     fs::File,
     io::{self, Read},
-    path::Path,
+    path::{Path, PathBuf},
     sync::{Mutex, mpsc::Sender},
+    time::Duration,
 };
 use tiny_http::{Header, Method, Request, Response};
 
 /// A message, not a file: more than this is refused.
 const TEXT_LIMIT: u64 = 1 << 20;
+/// How long an open page's question for news may stay unanswered. Shorter than what phones and
+/// networks allow a silent connection.
+const NEWS: Duration = Duration::from_secs(25);
 /// The page may only use itself and this server. `blob:` is for the thumbnails.
 const POLICY: &str = "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src 'self' blob:; \
 connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'";
@@ -63,22 +68,23 @@ impl Page {
                         .with_header(header("Content-Security-Policy", POLICY)),
                 );
             }
-            (Mode::Receive(dir), false, "/file") => {
+            (Mode::Open(_, offers), true, "/items") => items(request, offers, query),
+            (Mode::Receive(dir) | Mode::Open(dir, _), false, "/file") => {
                 let result = self.receive(dir, query, &mut request);
                 self.finish(request, result, query);
             }
-            (Mode::Receive(_), false, "/text") => {
+            (Mode::Receive(_) | Mode::Open(..), false, "/text") => {
                 let result = self.text(&mut request);
                 self.finish(request, result, query);
             }
-            (_, false, "/done") => {
+            (Mode::Receive(_) | Mode::Send { .. }, false, "/done") => {
                 reply(request, (200, "ok".into()));
                 self.tell(Event::Done);
             }
-            (Mode::Send { files, .. }, true, _) => {
-                let index = action.strip_prefix('/').and_then(|i| i.parse().ok());
-                match index.and_then(|i: usize| Some((i, files.get(i)?))) {
-                    Some((i, path)) => self.send(request, i, path, query == "view", files.len()),
+            (_, true, _) => {
+                let number = action.strip_prefix('/').and_then(|n| n.parse().ok());
+                match number.and_then(|n: usize| Some((n, self.offered(n)?))) {
+                    Some((n, path)) => self.send(request, n, &path, query == "view"),
                     None => reply(request, (404, "Not found".into())),
                 }
             }
@@ -86,9 +92,19 @@ impl Page {
         }
     }
 
+    fn offered(&self, number: usize) -> Option<PathBuf> {
+        match &self.mode {
+            Mode::Receive(_) => None,
+            Mode::Send { files, .. } => files.get(number).cloned(),
+            Mode::Open(_, offers) => offers.file(number),
+        }
+    }
+
     /// The last upload carries `done`. A separate request could get lost after everything arrived.
+    /// An open page stays.
     fn finish(&self, request: Request, result: Reply, query: &str) {
-        let done = result.0 == 200 && query.split('&').any(|part| part == "done");
+        let once = !matches!(self.mode, Mode::Open(..));
+        let done = once && result.0 == 200 && query.split('&').any(|part| part == "done");
         reply(request, result);
         if done {
             self.tell(Event::Done);
@@ -124,7 +140,7 @@ impl Page {
         (200, "ok".into())
     }
 
-    fn send(&self, request: Request, index: usize, path: &Path, view: bool, count: usize) {
+    fn send(&self, request: Request, number: usize, path: &Path, view: bool) {
         let opened = File::open(path).and_then(|f| Ok((f.metadata()?.len(), f)));
         let (size, file) = match opened {
             Ok(opened) => opened,
@@ -140,7 +156,7 @@ impl Page {
             left -= n;
             self.tell(Event::Active);
             if left == 0 && !view {
-                self.sent(index, count);
+                self.sent(number, path);
             }
         });
         let headers = vec![
@@ -153,21 +169,27 @@ impl Page {
         let _ =
             request.respond(Response::new(200.into(), headers, body, length, None).with_chunked_threshold(usize::MAX));
         if size == 0 && !head && !view {
-            self.sent(index, count);
+            self.sent(number, path);
         }
     }
 
-    fn sent(&self, index: usize, count: usize) {
+    fn sent(&self, number: usize, path: &Path) {
+        let Mode::Send { files, .. } = &self.mode else {
+            return self.tell(Event::Fetched(name(path)));
+        };
         let mut downloaded = self.downloaded.lock().unwrap();
-        downloaded.insert(index);
-        if downloaded.len() == count {
+        downloaded.insert(number);
+        if downloaded.len() == files.len() {
             self.tell(Event::AllSent);
         }
     }
 
     fn html(&self) -> String {
         let Mode::Send { files, text } = &self.mode else {
-            return RECEIVE.replace("{style}", STYLE);
+            let open = matches!(self.mode, Mode::Open(..));
+            return RECEIVE
+                .replace("{style}", STYLE)
+                .replace("{open}", if open { "true" } else { "false" });
         };
         let mut items = String::new();
         if let Some(text) = text {
@@ -191,6 +213,32 @@ impl Page {
             );
         }
         SEND.replace("{style}", STYLE).replace("{items}", &items)
+    }
+}
+
+/// Answer with what the phone does not have yet, as soon as there is something.
+fn items(request: Request, offers: &Offers, query: &str) {
+    let start = query.split('&').find_map(|part| part.strip_prefix("after="));
+    let wait = query.split('&').any(|part| part == "wait");
+    let start = start.and_then(|n| n.parse().ok()).unwrap_or(0);
+    let news = offers.after(start, if wait { NEWS } else { Duration::ZERO });
+    let list: Vec<String> = news.iter().map(|(n, item)| describe(*n, item)).collect();
+    let _ = request.respond(
+        Response::from_string(format!("[{}]", list.join(",")))
+            .with_header(header("Content-Type", "application/json"))
+            .with_header(header("Cache-Control", "no-store")),
+    );
+}
+
+fn describe(number: usize, item: &Item) -> String {
+    match item {
+        Item::Text(text) => format!("{{\"text\":{}}}", json(text)),
+        Item::File(path) => format!(
+            "{{\"number\":{number},\"name\":{},\"size\":{},\"image\":{}}}",
+            json(&name(path)),
+            json(&path.metadata().map(|m| human(m.len())).unwrap_or_default()),
+            image_type(path).is_some()
+        ),
     }
 }
 
@@ -239,6 +287,18 @@ fn escape(text: &str) -> String {
         .replace('"', "&quot;")
 }
 
+fn json(text: &str) -> String {
+    let mut out = String::from('"');
+    for c in text.chars() {
+        match c {
+            '"' | '\\' => out.extend(['\\', c]),
+            '\0'..='\x1f' => out += &format!("\\u{:04x}", u32::from(c)),
+            _ => out.push(c),
+        }
+    }
+    out + "\""
+}
+
 fn encode(text: &str) -> String {
     text.bytes()
         .map(|b| {
@@ -279,6 +339,18 @@ mod tests {
             assert_eq!(decode(&encode(name)), name);
         }
         assert_eq!(decode("%zz%"), "%zz%");
+    }
+
+    #[test]
+    fn items_are_valid_json() {
+        assert_eq!(
+            describe(0, &Item::Text("a\"\\\n€".into())),
+            r#"{"text":"a\"\\\u000a€"}"#
+        );
+        assert_eq!(
+            describe(3, &Item::File("/no/x.PNG".into())),
+            r#"{"number":3,"name":"x.PNG","size":"","image":true}"#
+        );
     }
 
     #[test]

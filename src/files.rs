@@ -32,7 +32,7 @@ impl Place {
     }
 }
 
-fn config() -> Res<PathBuf> {
+pub fn config() -> Res<PathBuf> {
     Ok(match env::var("XDG_CONFIG_HOME") {
         Ok(dir) if !dir.is_empty() => dir.into(),
         _ => Path::new(&env::var("HOME")?).join(".config"),

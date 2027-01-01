@@ -66,6 +66,32 @@ Press **Ctrl+C** to stop waiting.
 
 <img src="docs/upload-page.png" width="300" alt="Upload page with reorderable photo thumbnails, a file, a text field and a Send button">
 
+### Keep one page open
+
+To send back and forth, scan once and keep the page open:
+
+```sh
+phone-drop open --keep
+```
+
+The phone can now send as often as you like, and files go to your Downloads
+folder. In the other direction, run `phone-drop send` in any other terminal
+or agent session. It finds the open page and puts the files or text there at
+once, without a new code:
+
+```sh
+phone-drop send photo.jpg --text "Hi"
+```
+
+It prints `The phone shows it now` when they have arrived. Several senders do
+not replace each other: the newest item is on top. With more than one page
+open, the newest page gets them. Leave offered files in place until the phone
+has downloaded them. The page ends with **Ctrl+C**, or after 10 minutes without
+activity.
+
+`open` is newer than release 0.1.1. The Cargo command [above](#install) installs
+it, and the prebuilt installer will have it from the next release.
+
 ### Open it with one key
 
 Starting the command yourself shows the code at once, while an agent needs
@@ -74,13 +100,12 @@ your desktop settings that opens a terminal window with the command. For
 [Alacritty](https://alacritty.org) that is:
 
 ```sh
-alacritty --hold -e phone-drop receive --keep
+alacritty --hold -e phone-drop open --keep
 ```
 
-Files go to your Downloads folder. `--hold` keeps the window open after the
-transfer, so you can read and copy the text you received. Close the window to
-stop waiting. If the desktop does not find `phone-drop`, use its full path,
-which `command -v phone-drop` prints.
+`--hold` keeps the window open afterwards, so you can still read and copy the
+text you received. Close the window to end the page. If the desktop does not
+find `phone-drop`, use its full path, which `command -v phone-drop` prints.
 
 ### Firewall
 
@@ -106,7 +131,7 @@ finishes. **Your provider may receive the text or files you share with the agent
 | Say something like | What happens |
 | --- | --- |
 | "I want to upload a file" | You scan, choose files or type text, and the agent continues with them |
-| "Send this report to my phone" | You scan, then download the file |
+| "Send this report to my phone" | You scan, then download the file. With a [page already open](#keep-one-page-open), it appears there |
 
 On first use, choose where received files go. This setting applies across
 agents. Run `phone-drop mode` to check your choice.
@@ -155,6 +180,7 @@ cargo fmt --check
 | `src/main.rs` | Commands, and the life of one transfer |
 | `src/net.rs`, `src/cards.rs` | The address the phone can reach, for each system, and the QR code |
 | `src/web.rs`, `src/*.html`, `src/page.css` | The page and its requests. Plain JavaScript, no libraries |
+| `src/open.rs` | The page that stays open, and how `send` reaches it |
 | `src/files.rs` | Safe names, storage, temporary folders |
 | `src/setup.rs` | Adds the skill for agents |
 | `skills/phone-drop/SKILL.md` | What agents read |
