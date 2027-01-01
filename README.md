@@ -1,84 +1,110 @@
-# phone-drop
+<h1 align="center"><img src="docs/banner.svg" alt="phone-drop. Scan a QR code to move files between your phone and computer." width="100%"></h1>
 
-**Send files, photos and text between your phone and your computer by scanning a QR code. Made for AI agents.**
+<p align="center">
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-0b76b8" alt="License: MIT"></a>
+  <a href="https://github.com/rexllz/phone-drop/releases/latest"><img src="https://img.shields.io/github/v/release/rexllz/phone-drop?label=release&amp;color=2f8f5b" alt="Latest release"></a>
+  <a href="#install"><img src="https://img.shields.io/badge/platform-Linux%20%C2%B7%20macOS-3d6f86" alt="Platform: Linux and macOS"></a>
+  <a href="Cargo.toml"><img src="https://img.shields.io/badge/language-Rust-c2562d" alt="Written in Rust"></a>
+  <a href="https://github.com/rexllz/phone-drop/actions/workflows/checks.yml"><img src="https://img.shields.io/github/actions/workflow/status/rexllz/phone-drop/checks.yml?branch=main&amp;label=checks" alt="Automated checks"></a>
+</p>
 
-Tell your agent "I want to upload a photo". It shows a QR code in the chat. You scan it, choose your files on the page
-that opens, and the agent continues with them. It also works in the other direction, and without an agent.
+<p align="center">
+  <a href="#install">Install</a> ·
+  <a href="#use-it-without-an-agent">Terminal</a> ·
+  <a href="#use-it-with-an-agent">Agent setup</a> ·
+  <a href="SECURITY.md">Security</a>
+</p>
 
-<img src="docs/upload-page.png" width="300" alt="The page on the phone, with photo thumbnails, a file, a text box and a Send button">
+## What is phone-drop?
 
-- **No app and no account.** The phone only needs a browser, on the same network as the computer.
-- **Nothing leaves your network.** There is no server in between and no background service.
-- **Made for agents.** The command ends when the files are there and prints their paths, so the agent knows when to
-  continue. One skill works for Claude Code, Codex, OpenCode and other agents that read `SKILL.md`.
-- **Comfortable on the phone.** Photos show as thumbnails that you can drag to reorder or remove.
-- **Small.** One Rust program of less than 1 MB. It uses about 4 MB of memory, also for large files.
-
-It runs on Linux and macOS. The macOS version compiles, but has not been tried on a real Mac yet: please
-[report](https://github.com/rexllz/phone-drop/issues) how it goes.
+Scan a QR code to send files, photos or text between a computer and a phone
+on the same local network. The phone only needs a browser. You can start a
+transfer from a terminal or an agent.
 
 ## Install
 
-**Let your agent do it.** Paste this into the chat:
+Works on Linux and macOS.
 
-> Install phone-drop by following the README at https://github.com/rexllz/phone-drop, then show me a QR code so I can try it.
-
-**Or do it yourself:**
-
-```sh
-curl -fsSL https://raw.githubusercontent.com/rexllz/phone-drop/main/install.sh | sh
-```
-
-This needs no root. It puts the program in `~/.local/bin` and the skill where your agents look for it. You can
-[read the script](install.sh) first. Computers without a ready-made program need [Rust](https://rustup.rs), and the script
-then builds it.
-
-**Or with Rust:**
+With a recent stable Rust toolchain, install the command for your user.
 
 ```sh
 cargo install --locked --git https://github.com/rexllz/phone-drop
-phone-drop setup    # adds the skill for your agents
+phone-drop --help
 ```
 
-Start a new agent session afterwards, so that it finds the skill.
+The help screen lists the send and receive commands without starting a
+transfer. To add the optional agent integration, run `phone-drop setup`
+and start a new session.
+
+### Prebuilt installer
+
+The [installer](install.sh) adds both the command and the skill. It installs
+to `~/.local/bin` and falls back to a Rust build when a binary is unavailable.
+Download it in an empty directory, review it and run it as your own user.
+
+```sh
+curl -fsSLO https://raw.githubusercontent.com/rexllz/phone-drop/main/install.sh
+less install.sh
+sh install.sh
+```
+
+## Use it without an agent
+
+**Use a trusted network.** Transfers use unencrypted HTTP. Keep the QR code
+and address private. Anyone who can reach the link can use it until the
+transfer ends.
+
+```sh
+phone-drop receive --dir ./incoming
+```
+
+Scan the code, choose a file on your phone and tap **Send**. The command
+prints the new file path under `./incoming` and exits. To send in the other
+direction, run `phone-drop send photo.jpg --text "Hi"` with a file you own.
+Press **Ctrl+C** to stop waiting.
+
+<img src="docs/upload-page.png" width="300" alt="Upload page with reorderable photo thumbnails, a file, a text field and a Send button">
 
 ### Firewall
 
-If your computer has a firewall, allow TCP ports 28780 to 28787. Nothing listens there unless a transfer is waiting.
+If the phone cannot connect, allow TCP ports 28780 to 28787 from your trusted
+local network. The program listens on one of them, and only while a transfer
+is active.
 
 | Firewall | What to do |
 | --- | --- |
 | ufw | `sudo ufw allow 28780:28787/tcp` |
 | firewalld | `sudo firewall-cmd --permanent --add-port=28780-28787/tcp && sudo firewall-cmd --reload` |
-| macOS | Choose Allow when it asks about incoming connections |
+| macOS | Choose **Allow** when it asks about incoming connections |
+
+To undo this, run `sudo ufw delete allow 28780:28787/tcp`, or use
+`--remove-port` in place of `--add-port`.
 
 ## Use it with an agent
+
+Run `phone-drop setup` if you installed with Cargo. Restart the session so
+your agent discovers the skill. It can use the paths printed when a transfer
+finishes. **Your provider may receive the text or files you share with the agent.**
 
 | Say something like | What happens |
 | --- | --- |
 | "I want to upload a file" | You scan, choose files or type text, and the agent continues with them |
 | "Send this report to my phone" | You scan, then download the file |
 
-The first time, the agent asks what should happen to the files it receives. All your agents then follow that choice:
+On first use, choose where received files go. This setting applies across
+agents. Run `phone-drop mode` to check your choice.
 
-- **temporary**: they go to a private folder, and the agent deletes them after reading.
-- **keep**: they stay in your Downloads folder.
-
-Change it by telling the agent, or with `phone-drop mode temporary` and `phone-drop mode keep`.
-
-## Use it without an agent
-
-```sh
-phone-drop                              # get files and text from the phone
-phone-drop send photo.jpg --text "Hi"   # give them to the phone
-phone-drop --help                       # all options
-```
+| Command | Where uploads go |
+| --- | --- |
+| `phone-drop mode temporary` | A private temporary folder that the agent cleans up after use |
+| `phone-drop mode keep` | Your Downloads folder |
 
 ## Security
 
-Each transfer has its own random address, which stops working when the transfer ends. **The connection is not encrypted**,
-because phones do not trust certificates for local addresses. So do not send passwords or keys on a network that you share
-with people you do not trust. [SECURITY.md](SECURITY.md) explains what is protected, what is not, and how to report a problem.
+Use a trusted network. Transfers use **unencrypted HTTP**. Keep the QR code
+and address private until the transfer ends. The terminal and your agent
+may retain output, including text and local paths. See [SECURITY.md](SECURITY.md)
+for storage details and a private reporting channel.
 
 ## If it does not work
 
@@ -88,21 +114,22 @@ with people you do not trust. [SECURITY.md](SECURITY.md) explains what is protec
 | It still does not open | Guest, office and hotel networks often keep devices apart. Connect the computer to your phone's hotspot instead |
 | The camera does not read the code | Type the address below the code, or run `phone-drop` in a terminal of its own |
 | The agent does not know phone-drop | Run `phone-drop setup` and start a new session |
-| The agent's sandbox blocks it | Allow the agent to run `phone-drop` outside the sandbox: it has to accept connections |
+| The agent cannot accept connections | Run the [terminal example](#use-it-without-an-agent) and select the received files yourself |
 
 ## Remove it
 
-```sh
-rm ~/.local/bin/phone-drop    # or: cargo uninstall phone-drop
-rm -r ~/.config/phone-drop
-rm -r ~/.claude/skills/phone-drop ~/.codex/skills/phone-drop ~/.agents/skills/phone-drop    # those that exist
-```
+For a Cargo installation, run `cargo uninstall phone-drop`. For the
+prebuilt installer, remove the installed `~/.local/bin/phone-drop` binary.
+If you used `setup`, review the `phone-drop` skill folders under
+`~/.claude/skills`, `~/.codex/skills` or `~/.agents/skills` and remove only
+the copies you installed. The transfer preference lives in
+`$XDG_CONFIG_HOME/phone-drop`, usually `~/.config/phone-drop`.
 
 ## Develop
 
 ```sh
-cargo test
-cargo clippy --all-targets -- -D warnings
+cargo test --locked
+cargo clippy --locked --all-targets -- -D warnings
 cargo fmt --check
 ```
 
@@ -115,8 +142,15 @@ cargo fmt --check
 | `src/setup.rs` | Adds the skill for agents |
 | `skills/phone-drop/SKILL.md` | What agents read |
 
-Issues and pull requests are welcome, especially from people who tried it on macOS.
+See [Contributing](CONTRIBUTING.md) for test data, release checks and safe bug reports.
 
 ## License
 
 [MIT](LICENSE). The licenses of the libraries inside the program are in [THIRD-PARTY-LICENSES.txt](THIRD-PARTY-LICENSES.txt).
+
+Copyright (c) 2026 rexllz. Keep the license notice when you redistribute the code.
+If you build on it, please credit it with a link:
+
+```md
+Based on [phone-drop](https://github.com/rexllz/phone-drop) by rexllz
+```

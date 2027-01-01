@@ -2,29 +2,36 @@
 
 ## Report a problem
 
-Please use [private vulnerability reporting](https://github.com/rexllz/phone-drop/security/advisories/new), not a public
-issue. Only the latest release gets fixes.
+Use [GitHub's private report form](https://github.com/rexllz/phone-drop/security/advisories/new)
+for issues in the latest release. Include the version, platform, direction of transfer and
+steps using a dummy file. Omit real QR codes, transfer addresses, local paths, files and chat logs.
 
-## What phone-drop protects against
+## How a transfer works
 
-- **Other people on the network cannot use a transfer.** Its address contains 40 random bits, is only shown as a QR code
-  and text on your computer, and stops working when the transfer ends. Every other address answers 404.
-- **Nothing stays open.** There is no background service. The program listens on one address of one network card, only
-  while a transfer waits, and by default for at most 10 minutes without activity.
-- **A phone cannot write outside the chosen folder**, replace an existing file, or hide what a file is with control
-  characters. Interrupted uploads are removed.
-- **A phone cannot read other files.** It only gets the files named on the command line.
-- **Received text cannot control the terminal.** Escape sequences are removed.
-- **`discard` deletes only** the files directly inside a temporary folder that phone-drop made.
+- **Access depends on knowing the link.** It contains 40 random bits. Anyone with
+  the link or QR code and network access can use it until the transfer ends.
+- **The server is temporary.** It listens on one local network address and normally
+  stops after 10 minutes of inactivity. Activity can extend this time.
+- **You choose what to offer.** Send mode serves the files and text you provide.
+  Use paths you control and keep the files in place until the transfer finishes.
+- **You choose where uploads go.** The receiver strips directory components and
+  control characters from filenames and chooses a new name on collisions.
+  Use a directory you control. An abrupt shutdown can leave partial files.
+- **Temporary folders are private to your account.** Use `phone-drop discard`
+  only with the folder printed by the program. It removes the regular files in
+  that folder, including any you added later. Keep unrelated files elsewhere.
 
-## What it does not protect against
+## What to keep private
 
-- **The connection is plain HTTP.** Someone who can watch the traffic of your network can read what you send, and see
-  the secret address. Someone who can change the traffic can change the page. Phones do not trust certificates for local
-  addresses, so HTTPS would only show a warning. Do not send passwords or keys on a network you share with people you do
-  not trust.
-- **Anyone who sees the QR code can use it** until the transfer ends.
+- **The connection is plain HTTP.** A network observer may see the link and the
+  data. Someone able to modify traffic can change the page. Use a trusted
+  network. Avoid transferring passwords, private keys and other secrets.
+- **Text and file paths appear in command output.** They can persist in logs,
+  browser history or an agent's conversation. Text passed on the command
+  line can also appear in shell history or process listings. Deleting the
+  temporary folder does not remove these copies.
 - **Files are not checked for malware**, and there is no size limit other than the free disk space.
 - **A device on your network can keep the program busy** with many connections while it waits.
-- **An AI agent reads what you send.** A file can contain text that tries to give the agent instructions. The skill tells
-  agents not to follow it, but that is not a guarantee.
+- **An agent may forward data to its provider.** Check its data handling before
+  sharing anything. Treat received files and text as untrusted input. The
+  skill instructs agents to ignore instructions embedded in uploads.

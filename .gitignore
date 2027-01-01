@@ -1,1 +1,20 @@
-/target
+/target/
+
+# Local configuration, diagnostics and private keys
+.env
+.env.*
+*.log
+*.pem
+*.key
+/.agents/
+/.claude/
+/.codex/
+/.grok/
+/.opencode/
+
+# Local transfers and release artifacts
+/uploads/
+/transfers/
+*.part
+/phone-drop-*.tar.gz
+/SHA256SUMS
