@@ -11,6 +11,7 @@
 <p align="center">
   <a href="#install">Install</a> ·
   <a href="#use-it-without-an-agent">Terminal</a> ·
+  <a href="#keep-one-page-open">Both directions</a> ·
   <a href="#open-it-with-one-key">Shortcut</a> ·
   <a href="#use-it-with-an-agent">Agent setup</a> ·
   <a href="SECURITY.md">Security</a>
@@ -21,6 +22,27 @@
 Scan a QR code to send files, photos or text between a computer and a phone
 on the same local network. The phone only needs a browser. You can start a
 transfer from a terminal or an agent.
+
+<p align="center">
+  <img src="docs/upload-page.png" width="300" align="top" alt="Upload page on the phone with reorderable photo thumbnails, a file, a text field and a Send button">
+  <img src="docs/open-page.png" width="300" align="top" alt="Open page on the phone with a text to copy, a picture and a PDF from the computer, and below them the form for sending to the computer">
+</p>
+
+- **Nothing to install on the phone.** Scan the code and the browser opens the
+  page. There is no account, and files go directly from one device to the other.
+- **One page for both directions.** Scan once and [keep the page
+  open](#keep-one-page-open). What you send from the computer appears on the
+  phone at once, without another code.
+- **Your agent can use it.** [Say "I want to upload a file"](#use-it-with-an-agent),
+  scan, and the agent continues with what arrives. Several agent sessions can
+  share one open page.
+- **One key away.** [A keyboard shortcut](#open-it-with-one-key) shows the code
+  at once.
+- **Photos arrive in your order.** Drag the thumbnails before you send them.
+
+It also keeps existing files when names repeat, sends only what is missing after
+a lost connection, can put files in a [temporary folder](#use-it-with-an-agent)
+instead of Downloads, and stops by itself after 10 minutes without activity.
 
 ## Install
 
@@ -64,8 +86,6 @@ prints the new file path under `./incoming` and exits. To send in the other
 direction, run `phone-drop send photo.jpg --text "Hi"` with a file you own.
 Press **Ctrl+C** to stop waiting.
 
-<img src="docs/upload-page.png" width="300" alt="Upload page with reorderable photo thumbnails, a file, a text field and a Send button">
-
 ### Keep one page open
 
 To send back and forth, scan once and keep the page open:
@@ -83,14 +103,12 @@ once, without a new code:
 phone-drop send photo.jpg --text "Hi"
 ```
 
-It prints `The phone shows it now` when they have arrived. Several senders do
+It prints `The phone shows it now` when they are on the page. If the phone was
+locked, they appear when you return to the page. Several senders do
 not replace each other: the newest item is on top. With more than one page
 open, the newest page gets them. Leave offered files in place until the phone
 has downloaded them. The page ends with **Ctrl+C**, or after 10 minutes without
 activity.
-
-`open` is newer than release 0.1.1. The Cargo command [above](#install) installs
-it, and the prebuilt installer will have it from the next release.
 
 ### Open it with one key
 
