@@ -229,11 +229,12 @@ fn parse(args: impl Iterator<Item = String>) -> Res<Option<Args>> {
 
 fn show(url: &str, idle: Duration) -> Res<()> {
     let mut out = std::io::stdout().lock();
-    // A terminal gets fixed black and white. Elsewhere the blocks are the light parts, for dark themes.
+    // A terminal gets black and white from the 256-color table, because themes change the 16 basic colors.
+    // Elsewhere the blocks are the light parts, for dark themes.
     let color = out.is_terminal();
     for line in net::qr(url)?.lines() {
         if color {
-            writeln!(out, "\x1b[97;40m{line}\x1b[0m")?;
+            writeln!(out, "\x1b[38;5;231;48;5;16m{line}\x1b[0m")?;
         } else {
             writeln!(out, "{line}")?;
         }

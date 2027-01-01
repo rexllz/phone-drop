@@ -11,6 +11,7 @@
 <p align="center">
   <a href="#install">Install</a> ·
   <a href="#use-it-without-an-agent">Terminal</a> ·
+  <a href="#open-it-with-one-key">Shortcut</a> ·
   <a href="#use-it-with-an-agent">Agent setup</a> ·
   <a href="SECURITY.md">Security</a>
 </p>
@@ -64,6 +65,22 @@ direction, run `phone-drop send photo.jpg --text "Hi"` with a file you own.
 Press **Ctrl+C** to stop waiting.
 
 <img src="docs/upload-page.png" width="300" alt="Upload page with reorderable photo thumbnails, a file, a text field and a Send button">
+
+### Open it with one key
+
+Starting the command yourself shows the code at once, while an agent needs
+several seconds to answer. To have it one key away, add a keyboard shortcut in
+your desktop settings that opens a terminal window with the command. For
+[Alacritty](https://alacritty.org) that is:
+
+```sh
+alacritty --hold -e phone-drop receive --keep
+```
+
+Files go to your Downloads folder. `--hold` keeps the window open after the
+transfer, so you can read and copy the text you received. Close the window to
+stop waiting. If the desktop does not find `phone-drop`, use its full path,
+which `command -v phone-drop` prints.
 
 ### Firewall
 
