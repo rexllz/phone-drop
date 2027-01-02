@@ -71,6 +71,20 @@ less install.sh
 sh install.sh
 ```
 
+### Arch Linux package
+
+To let pacman manage phone-drop, build a package:
+
+```sh
+sudo pacman -S --needed git base-devel
+git clone --depth 1 https://github.com/rexllz/phone-drop.git
+cd phone-drop/packaging/arch
+makepkg -si
+```
+
+[The recipe](packaging/arch/PKGBUILD) compiles the released version as your user, runs its tests and then asks for your password to install it.
+For the agent integration run `phone-drop setup` afterwards, as above.
+
 ## Use it without an agent
 
 **Use a trusted network.** Transfers use unencrypted HTTP. Keep the QR code
@@ -180,6 +194,7 @@ for storage details and a private reporting channel.
 
 For a Cargo installation, run `cargo uninstall phone-drop`. For the
 prebuilt installer, remove the installed `~/.local/bin/phone-drop` binary.
+For the Arch Linux package, run `sudo pacman -R phone-drop`.
 If you used `setup`, review the `phone-drop` skill folders under
 `~/.claude/skills`, `~/.codex/skills` or `~/.agents/skills` and remove only
 the copies you installed. The transfer preference lives in
